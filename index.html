@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Calcule preços e custos de produtos de limpeza e automotivos com precisão">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Precificação">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+  <title>Calculadora de Precificação</title>
+</head>
+<body>
+
+  <!-- INSTALL BANNER -->
+  <div id="install-banner">
+    <span>📲 Instale o app no seu celular para usar offline!</span>
+    <button class="btn btn-secondary btn-sm" onclick="installApp()">Instalar</button>
+  </div>
+
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="10" y2="10"/><line x1="14" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="10" y2="14"/><line x1="14" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="10" y2="18"/><line x1="14" y1="18" x2="16" y2="18"/></svg>
+      </div>
+      <div>
+        <div class="logo-text">Calculadora de Precificação</div>
+        <div class="logo-sub">Produtos de Limpeza &amp; Automotivos</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-secondary btn-sm" onclick="resetar()">
+        <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.68"/></svg>
+        <span>Novo</span>
+      </button>
+      <button class="btn btn-secondary btn-sm" onclick="exportPDF()">
+        <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>PDF</span>
+      </button>
+      <button class="btn btn-primary btn-sm" onclick="salvar()">
+        <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        Salvar
+      </button>
+    </div>
+  </header>
+
+  <!-- NAV -->
+  <div class="nav-wrap">
+    <div class="nav-tabs" id="nav-tabs"></div>
+  </div>
+
+  <!-- CONTENT -->
+  <main class="main">
+    <div id="tab-dados"        class="tab-content"></div>
+    <div id="tab-insumos"      class="tab-content"></div>
+    <div id="tab-embalagem"    class="tab-content"></div>
+    <div id="tab-operacional"  class="tab-content"></div>
+    <div id="tab-precificacao" class="tab-content"></div>
+    <div id="tab-dashboard"    class="tab-content"></div>
+    <div id="tab-historico"    class="tab-content"></div>
+  </main>
+
+  <!-- Chart.js CDN com fallback offline -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"
+    integrity="sha512-ZwR1/gSZM3ai6vCdI+LVF1zSq/5HznD3oD+sCoJrzXJ+yKjtkTIUPwXnbL/Gqff2pZGubkmQD5txA9dNNwA==" 
+    crossorigin="anonymous"></script>
+  <script src="app.js"></script>
+</body>
+</html>
