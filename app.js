@@ -6,7 +6,7 @@ const state = {
   insumos: [],
   emb: { frasco:0,tampa:0,gatilho:0,valvula:0,rotulo:0,lacre:0,caixa:0,etiquetas:0,outros:0 },
   op: { energia:0,agua:0,transporte:0,frete:0,comissoes:0,impostos:0,maodeobra:0,adm:0,outros:0 },
-  pricing: { mode:'margem', margem:30, lucroUnit:0 },
+  pricing: { mode:'margem', margem:30, lucroUnit:0, taxa:0, perdas:0 },
   meta: 0,
   tab: 'dados',
 };
@@ -21,43 +21,36 @@ const $ = id => document.getElementById(id);
 const v = id => parseFloat($(id)?.value) || 0;
 const s = id => $(id)?.value || '';
 const uid = () => Math.random().toString(36).slice(2,9);
+const esc = x => String(x??'').replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]));
+const centsUp=x=>Math.ceil((x-1e-9)*100)/100;
+const nn=x=>Number.isFinite(Number(x))&&Number(x)>=0?Number(x):0;
+function calcPreco({quant,perdas,taxa,custoTotal,mode,margem,lucro}){
+ const vendaveis=Math.floor(quant*(1-perdas/100)+1e-9);
+ if(!Number.isInteger(quant)||quant<=0||vendaveis<=0||perdas<0||perdas>=100||taxa<0||taxa>=100||custoTotal<0||![perdas,taxa,custoTotal,margem,lucro].every(Number.isFinite)||(mode==='margem'&&(margem<0||margem+taxa>=100))||(mode==='lucro'&&lucro<0))return null;
+ const custoUnit=custoTotal/vendaveis, t=taxa/100;
+ const precoIdeal=centsUp(mode==='margem'?custoUnit/(1-t-margem/100):(custoUnit+lucro)/(1-t));
+ const precoMinimo=centsUp(custoUnit/(1-t));
+ if(!Number.isFinite(precoIdeal)||!Number.isFinite(precoMinimo))return null;
+ const lucroUnit=Math.max(0,precoIdeal*(1-t)-custoUnit);
+ return {vendaveis,custoUnit,precoIdeal,precoMinimo,lucroUnit,margem:precoIdeal>0?lucroUnit/precoIdeal*100:0,taxaVendas:precoIdeal*t*vendaveis,
+ precoAtacado:Math.max(precoMinimo,centsUp(precoIdeal*.85)),precoRevendedor:Math.max(precoMinimo,centsUp(precoIdeal*.92)),precoPromocional:Math.max(precoMinimo,centsUp(precoIdeal*.93))};
+}
+function setAdvanced(k,value){state.pricing[k]=Number(value);renderPrecificacao()}
+function validPricing(){return !!calcular().valido}
+
 
 // ─── CALC ─────────────────────────────────────────────────────────────────────
 function calcular() {
-  const quant = state.dados.quant || 1;
-  const totalIns = state.insumos.reduce((a,b) => a+(b.valor||0), 0);
-  const totalEmb = Object.values(state.emb).reduce((a,b) => a+(b||0), 0);
-  const totalOp  = Object.values(state.op).reduce((a,b)  => a+(b||0), 0);
-  const custoTotal = totalIns + totalEmb + totalOp;
-  const custoUnit  = custoTotal / quant;
-
-  let precoIdeal, lucroUnit, margem;
-  if (state.pricing.mode === 'margem') {
-    margem     = state.pricing.margem || 0;
-    precoIdeal = margem > 0 ? custoUnit / (1 - margem/100) : custoUnit;
-    lucroUnit  = precoIdeal - custoUnit;
-  } else {
-    lucroUnit  = state.pricing.lucroUnit || 0;
-    precoIdeal = custoUnit + lucroUnit;
-    margem     = precoIdeal > 0 ? (lucroUnit/precoIdeal)*100 : 0;
-  }
-
-  const lucroTotal = lucroUnit * quant;
-  const faturamento = precoIdeal * quant;
-  const markup = custoUnit > 0 ? ((precoIdeal/custoUnit)-1)*100 : 0;
-  const roi    = custoTotal > 0 ? (lucroTotal/custoTotal)*100 : 0;
-
-  const { volumeUnit, unidade } = state.dados;
-  const custoLitro = volumeUnit > 0 && (unidade==='ml'||unidade==='L')
-    ? custoUnit / (unidade==='ml' ? volumeUnit/1000 : volumeUnit) : 0;
-
-  return {
-    totalIns, totalEmb, totalOp, custoTotal, custoUnit,
-    precoIdeal, precoMinimo: custoUnit*1.05,
-    precoAtacado: precoIdeal*0.85, precoRevendedor: precoIdeal*0.92,
-    precoPromocional: precoIdeal*0.93,
-    lucroUnit, lucroTotal, faturamento, margem, markup, roi, custoLitro,
-  };
+ const quant=Number(state.dados.quant), perdas=Number(state.pricing.perdas??0), taxa=Number(state.pricing.taxa??0);
+ const custos=[...state.insumos.map(b=>Number(b.valor||0)),...Object.values(state.emb).map(Number),...Object.values(state.op).map(Number)];
+ const sum=a=>a.reduce((x,y)=>x+nn(y),0);
+ const totalIns=sum(state.insumos.map(b=>b.valor)),totalEmb=sum(Object.values(state.emb)),totalOp=sum(Object.values(state.op)),custoTotal=totalIns+totalEmb+totalOp;
+ const p=custos.every(x=>Number.isFinite(x)&&x>=0)?calcPreco({quant,perdas,taxa,custoTotal,mode:state.pricing.mode,margem:Number(state.pricing.margem??0),lucro:Number(state.pricing.lucroUnit??0)}):null;
+ const r=p||{vendaveis:0,custoUnit:0,precoIdeal:0,precoMinimo:0,lucroUnit:0,margem:0,taxaVendas:0,precoAtacado:0,precoRevendedor:0,precoPromocional:0};
+ const lucroTotal=r.lucroUnit*r.vendaveis,faturamento=r.precoIdeal*r.vendaveis,markup=r.custoUnit>0?(r.precoIdeal/r.custoUnit-1)*100:0,roi=custoTotal+r.taxaVendas>0?lucroTotal/(custoTotal+r.taxaVendas)*100:0;
+ const {volumeUnit,unidade}=state.dados;
+ const custoLitro=volumeUnit>0&&(unidade==='ml'||unidade==='L')?r.custoUnit/(unidade==='ml'?volumeUnit/1000:volumeUnit):0;
+ return {...r,totalIns,totalEmb,totalOp,custoTotal,lucroTotal,faturamento,markup,roi,custoLitro,valido:!!p&&custoTotal>0};
 }
 
 function getDiag(margem) {
@@ -131,7 +124,7 @@ function renderDados() {
       <div class="g2" style="margin-bottom:12px">
         <div class="field">
           <label>Nome do Produto *</label>
-          <input id="nomeProduto" type="text" value="${state.dados.nome}" placeholder="Ex: Limpa Vidros Pro" oninput="state.dados.nome=this.value">
+          <input id="nomeProduto" type="text" value="${esc(state.dados.nome)}" placeholder="Ex: Limpa Vidros Pro" oninput="state.dados.nome=this.value">
         </div>
         <div class="field">
           <label>Categoria</label>
@@ -180,7 +173,7 @@ function renderInsumos() {
   const total = state.insumos.reduce((a,b)=>a+(b.valor||0),0);
   $('tab-insumos').innerHTML = `
     <div class="card">
-      <div class="section-title">${iconFlask()} Matérias-Primas e Insumos</div>
+      <div class="section-title">${iconFlask()} Matérias-Primas e Insumos</div><p style="font-size:12px;margin-bottom:12px">Informe o custo proporcional à quantidade usada no lote (não o preço da embalagem inteira). Ex.: 200 g de um pacote de 1 kg por R$ 20 = R$ 4.</p>
       <div id="insumos-list">
         ${state.insumos.length === 0 ? `<div class="empty">${iconFlask()}<p>Nenhum insumo adicionado</p><small>Clique em "Adicionar Insumo"</small></div>` :
           state.insumos.map((ins,i) => renderInsumoRow(ins,i)).join('')}
@@ -201,7 +194,7 @@ function renderInsumoRow(ins, i) {
     <div class="insumo-row">
       <div class="field">
         ${i===0?'<label>Nome do Insumo</label>':''}
-        <input type="text" value="${ins.nome}" placeholder="Ex: Lauril Sulfato" oninput="state.insumos[${i}].nome=this.value">
+        <input type="text" value="${esc(ins.nome)}" placeholder="Ex: Lauril Sulfato" oninput="state.insumos[${i}].nome=this.value">
       </div>
       <div class="field">
         ${i===0?'<label>Qtd</label>':''}
@@ -214,7 +207,7 @@ function renderInsumoRow(ins, i) {
         </select>
       </div>
       <div class="field">
-        ${i===0?'<label>Valor Pago (R$)</label>':''}
+        ${i===0?'<label>Custo consumido no lote (R$)</label>':''}
         <input type="number" value="${ins.valor||''}" placeholder="0,00" min="0" step="0.01"
           oninput="state.insumos[${i}].valor=+this.value;updateInsumoTotal(${i},this.value)">
       </div>
@@ -253,7 +246,7 @@ function renderEmbalagem() {
   const total = Object.values(state.emb).reduce((a,b)=>a+(b||0),0);
   $('tab-embalagem').innerHTML = `
     <div class="card">
-      <div class="section-title">${iconBox()} Custos de Embalagem</div>
+      <div class="section-title">${iconBox()} Custos de Embalagem</div><p style="font-size:12px;margin-bottom:12px">Preencha o valor total de cada item para o lote, não por unidade.</p>
       <div class="g3">
         ${EMB_CAMPOS.map(([k,l])=>`
           <div class="field">
@@ -286,7 +279,7 @@ function renderOperacional() {
   const total = Object.values(state.op).reduce((a,b)=>a+(b||0),0);
   $('tab-operacional').innerHTML = `
     <div class="card">
-      <div class="section-title">${iconGear()} Custos Operacionais</div>
+      <div class="section-title">${iconGear()} Custos Operacionais</div><p style="font-size:12px;margin-bottom:12px">Valores em reais para o lote. Se informar taxas sobre vendas em %, não duplique aqui.</p>
       <div class="g3">
         ${OP_CAMPOS.map(([k,l])=>`
           <div class="field">
@@ -337,15 +330,21 @@ function renderPrecificacao() {
         <div class="field" style="max-width:280px">
           <label>Margem de Lucro Desejada (%)</label>
           <input type="number" value="${state.pricing.margem||''}" placeholder="30" min="0" max="99"
-            oninput="state.pricing.margem=+this.value;renderPrecificacao()">
-          <small style="color:var(--slate-400);font-size:11px;margin-top:4px">Margem de 30–50% é considerada saudável neste segmento</small>
+            onchange="state.pricing.margem=+this.value;renderPrecificacao()">
+          <small style="color:var(--slate-400);font-size:11px;margin-top:4px">Margem calculada sobre a receita, após os custos e taxas informados. Não existe margem universal.</small>
         </div>`:
         `<div class="field" style="max-width:280px">
           <label>Lucro Desejado por Unidade (R$)</label>
           <input type="number" value="${state.pricing.lucroUnit||''}" placeholder="5,00" min="0" step="0.01"
-            oninput="state.pricing.lucroUnit=+this.value;renderPrecificacao()">
+            onchange="state.pricing.lucroUnit=+this.value;renderPrecificacao()">
         </div>`}
-      ${r.custoUnit>0?`
+      <div class="g3" style="margin-top:15px">
+        <div class="field"><label>Taxas sobre vendas (%)</label><input type="number" min="0" max="99.99" step=".01" value="${state.pricing.taxa??0}" onchange="setAdvanced('taxa',this.value)"></div>
+        <div class="field"><label>Perdas do lote (%)</label><input type="number" min="0" max="99.99" step=".01" value="${state.pricing.perdas??0}" onchange="setAdvanced('perdas',this.value)"></div>
+        <div class="metric-card"><div class="metric-label">Unidades vendáveis</div><div class="metric-value">${r.vendaveis}</div></div>
+      </div><p style="font-size:12px;margin-top:8px">Taxas: cartão, marketplace, tributos/comissões sobre receita. Perdas reduzem unidades vendáveis sem reduzir o custo já gasto. Confirme todos os valores.</p>
+      ${!r.valido?'<div class="info-box" role="alert">Preencha o lote e custos positivos. Margem + taxas deve ser menor que 100%; perdas devem deixar pelo menos uma unidade vendável.</div>':''}
+      ${r.valido?`
         <div class="g4" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--slate-200)">
           <div class="metric-card"><div class="metric-label">Custo/Unidade</div><div class="metric-value">${fmt(r.custoUnit)}</div></div>
           <div class="metric-card"><div class="metric-label">Preço Ideal</div><div class="metric-value blue">${fmt(r.precoIdeal)}</div></div>
@@ -364,7 +363,7 @@ function renderPrecificacao() {
       <div class="field" style="max-width:280px">
         <label>Ou valor personalizado (R$)</label>
         <input type="number" value="${state.meta||''}" placeholder="Ex: 8.000" min="0"
-          oninput="state.meta=+this.value;renderPrecificacao()">
+          onchange="state.meta=+this.value;renderPrecificacao()">
       </div>
       ${metaHtml}
     </div>`;
@@ -385,8 +384,8 @@ function renderDashboard() {
   const r = calcular();
   const el = $('tab-dashboard');
 
-  if (!r.custoTotal && !r.precoIdeal) {
-    el.innerHTML = `<div class="card"><div class="empty">${iconDash()}<p>Dashboard vazio</p><small>Preencha os custos nas abas anteriores</small></div></div>`;
+  if (!r.valido) {
+    el.innerHTML = `<div class="card"><div class="empty">${iconDash()}<p>Dados insuficientes ou inválidos</p><small>Confira custos, lote, perdas, margem e taxas nas abas anteriores</small></div></div>`;
     return;
   }
 
@@ -396,9 +395,9 @@ function renderDashboard() {
   const scenHtml = ([['Conservador','#d97706',0.7],['Realista','#2563eb',1.0,true],['Otimista','#16a34a',1.4]]).map(([lbl,cor,fat,hl])=>`
     <div class="scenario-card ${hl?'highlight':''}">
       <div class="scenario-title" style="color:${cor}">${lbl}</div>
-      ${[['Unidades',Math.round((state.dados.quant||1)*fat).toLocaleString('pt-BR')],
-         ['Faturamento',fmt(r.faturamento*fat)],
-         ['Lucro',fmt(r.lucroTotal*fat)],
+      ${[['Unidades',Math.round(r.vendaveis*fat).toLocaleString('pt-BR')],
+         ['Faturamento',fmt(r.precoIdeal*Math.round(r.vendaveis*fat))],
+         ['Lucro',fmt(r.lucroUnit*Math.round(r.vendaveis*fat))],
          ['Margem',fmtN(r.margem,1)+'%']].map(([k,v])=>`
         <div class="sc-row"><span>${k}</span><span class="sc-val">${v}</span></div>`).join('')}
     </div>`).join('');
@@ -407,7 +406,7 @@ function renderDashboard() {
     <div class="hero-card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
         <div>
-          <div class="hero-label">Preço Ideal de Venda — ${nome}</div>
+          <div class="hero-label">Preço Ideal de Venda — ${esc(nome)}</div>
           <div class="hero-price">${fmt(r.precoIdeal)}</div>
           <div class="hero-chips">
             <span class="hero-chip">Custo: ${fmt(r.custoUnit)}/un</span>
@@ -418,33 +417,33 @@ function renderDashboard() {
         <div class="hero-right">
           <div class="hero-label">Lucro por Unidade</div>
           <div style="font-size:28px;font-weight:800">${fmt(r.lucroUnit)}</div>
-          <div style="font-size:12px;opacity:.7;margin-top:4px">ROI: ${fmtN(r.roi,1)}%</div>
+          <div style="font-size:12px;opacity:.7;margin-top:4px">Retorno s/ custos: ${fmtN(r.roi,1)}%</div>
         </div>
       </div>
     </div>
 
     <div class="metric-grid">
-      <div class="metric-card"><div class="metric-label">Custo Total</div><div class="metric-value">${fmt(r.custoTotal)}</div><div class="metric-sub">${state.dados.quant} unidades</div></div>
+      <div class="metric-card"><div class="metric-label">Custo Total</div><div class="metric-value">${fmt(r.custoTotal)}</div><div class="metric-sub">${r.vendaveis} unidades vendáveis</div></div>
       <div class="metric-card"><div class="metric-label">Custo/Unidade</div><div class="metric-value">${fmt(r.custoUnit)}</div></div>
       <div class="metric-card"><div class="metric-label">Lucro Total</div><div class="metric-value green">${fmt(r.lucroTotal)}</div></div>
       <div class="metric-card"><div class="metric-label">Faturamento</div><div class="metric-value blue">${fmt(r.faturamento)}</div></div>
-      <div class="metric-card"><div class="metric-label">ROI</div><div class="metric-value ${r.roi>=20?'green':'amber'}">${fmtN(r.roi,1)}%</div></div>
+      <div class="metric-card"><div class="metric-label">Retorno s/ custos</div><div class="metric-value ${r.roi>=20?'green':'amber'}">${fmtN(r.roi,1)}%</div></div>
       ${r.custoLitro>0?`<div class="metric-card"><div class="metric-label">Custo/Litro</div><div class="metric-value">${fmt(r.custoLitro)}</div></div>`:''}
     </div>
 
     <div class="card">
       <div class="section-title">${iconTag()} Tabela de Preços</div>
       <div class="price-grid">
-        <div class="price-card"><div class="price-tag" style="color:var(--red)">⚠ Preço Mínimo</div><div class="price-val" style="color:var(--red)">${fmt(r.precoMinimo)}</div><div class="price-desc">5% acima do custo</div></div>
+        <div class="price-card"><div class="price-tag" style="color:var(--red)">⚠ Preço Mínimo</div><div class="price-val" style="color:var(--red)">${fmt(r.precoMinimo)}</div><div class="price-desc">Equilíbrio com taxas (sem lucro)</div></div>
         <div class="price-card highlight"><div class="price-tag" style="color:var(--blue)">★ Preço Ideal</div><div class="price-val" style="color:var(--blue)">${fmt(r.precoIdeal)}</div><div class="price-desc">Margem ${fmtN(r.margem,1)}%</div></div>
-        <div class="price-card"><div class="price-tag" style="color:#0f766e">Atacado</div><div class="price-val" style="color:#0f766e">${fmt(r.precoAtacado)}</div><div class="price-desc">15% abaixo do ideal</div></div>
-        <div class="price-card"><div class="price-tag" style="color:var(--amber)">Revendedor</div><div class="price-val" style="color:var(--amber)">${fmt(r.precoRevendedor)}</div><div class="price-desc">8% abaixo do ideal</div></div>
-        <div class="price-card"><div class="price-tag" style="color:var(--slate-500)">Promocional</div><div class="price-val">${fmt(r.precoPromocional)}</div><div class="price-desc">7% abaixo do ideal</div></div>
+        <div class="price-card"><div class="price-tag" style="color:#0f766e">Atacado</div><div class="price-val" style="color:#0f766e">${fmt(r.precoAtacado)}</div><div class="price-desc">Até 15% abaixo do ideal, sem prejuízo</div></div>
+        <div class="price-card"><div class="price-tag" style="color:var(--amber)">Revendedor</div><div class="price-val" style="color:var(--amber)">${fmt(r.precoRevendedor)}</div><div class="price-desc">Até 8% abaixo do ideal, sem prejuízo</div></div>
+        <div class="price-card"><div class="price-tag" style="color:var(--slate-500)">Promocional</div><div class="price-val">${fmt(r.precoPromocional)}</div><div class="price-desc">Até 7% abaixo do ideal, sem prejuízo</div></div>
       </div>
     </div>
 
     <div class="card">
-      <div class="section-title">${iconDash()} Composição de Custos</div>
+      <div class="section-title">${iconDash()} Composição de Custos</div><p style="font-size:12px;margin-bottom:10px">Taxas sobre a receita estimada: ${fmt(r.taxaVendas)}. Os gráficos de custo do lote excluem essas taxas.</p>
       <div class="chart-wrap"><canvas id="chart-custos"></canvas></div>
     </div>
 
@@ -462,7 +461,7 @@ function renderDashboard() {
     <div class="card">
       <div class="section-title">${iconCheck()} Diagnóstico Automático</div>
       <div class="diag ${diag.cls}">${diag.icon}<div><strong>${diag.titulo}</strong><br>${diag.msg}</div></div>
-      ${r.roi>=50?`<div class="diag diag-success">${iconCheck()}<div>ROI excelente — cada R$ 1,00 investido retorna <strong>R$ ${fmtN(r.roi/100+1,2)}</strong></div></div>`:''}
+      ${r.roi>=50?`<div class="diag diag-success">${iconCheck()}<div>Retorno estimado — cada R$ 1,00 de custos retorna <strong>R$ ${fmtN(r.roi/100+1,2)}</strong></div></div>`:''}
     </div>`;
 
   setTimeout(() => {
@@ -528,7 +527,7 @@ function getHistorico() {
   try { return JSON.parse(localStorage.getItem('prec_hist')||'[]'); } catch(e){ return []; }
 }
 function setHistorico(h) {
-  try { localStorage.setItem('prec_hist', JSON.stringify(h)); } catch(e){}
+  try { localStorage.setItem('prec_hist', JSON.stringify(h)); return true; } catch(e){ alert('Não foi possível salvar neste navegador. Exporte o relatório antes de sair.'); return false; }
 }
 
 function renderHistorico() {
@@ -540,14 +539,14 @@ function renderHistorico() {
       <div class="section-title">${iconHist()} Histórico de Cálculos (${getHistorico().length})</div>
       <div class="search-box">
         ${iconSearch()}
-        <input id="hist-search" type="text" value="${q}" placeholder="Pesquisar produto ou categoria..." oninput="renderHistorico()">
+        <input id="hist-search" type="text" value="${esc(q)}" placeholder="Pesquisar produto ou categoria..." onchange="renderHistorico()">
       </div>
       ${hist.length===0 ? `<div class="empty">${iconHist()}<p>${q?'Nenhum resultado':'Nenhum cálculo salvo'}</p><small>${q?'Tente outros termos':'Salve um cálculo para aparecer aqui'}</small></div>` :
         hist.map(h=>`
           <div class="hist-item">
             <div>
-              <div class="hist-name">${h.nome}</div>
-              <div class="hist-meta">${h.cat||'—'} · ${h.data} · Custo: ${fmt(h.custoUnit)} · Preço: <strong>${fmt(h.precoIdeal)}</strong> · Margem: ${fmtN(h.margem,1)}%</div>
+              <div class="hist-name">${esc(h.nome)}</div>
+              <div class="hist-meta">${esc(h.cat||'—')} · ${esc(h.data)} · Custo: ${fmt(h.custoUnit)} · Preço: <strong>${fmt(h.precoIdeal)}</strong> · Margem: ${fmtN(h.margem,1)}%</div>
             </div>
             <div class="hist-actions">
               <button class="btn btn-secondary btn-sm" onclick="carregarHist(${h.id})" title="Editar">${iconEdit()} <span>Editar</span></button>
@@ -561,6 +560,7 @@ function renderHistorico() {
 function salvar() {
   if (!state.dados.nome.trim()) { alert('Informe o nome do produto antes de salvar.'); return; }
   const r = calcular();
+  if(!r.valido){alert('Confira os custos, lote, margem e taxas antes de salvar.');return}
   const hist = getHistorico();
   hist.unshift({
     id: Date.now(), nome: state.dados.nome, cat: state.dados.categoria,
@@ -568,14 +568,13 @@ function salvar() {
     custoUnit: r.custoUnit, precoIdeal: r.precoIdeal, margem: r.margem,
     state: JSON.parse(JSON.stringify(state)),
   });
-  setHistorico(hist);
-  alert('✓ Cálculo salvo com sucesso!');
+  if(setHistorico(hist)) alert('✓ Cálculo salvo neste navegador!');
 }
 
 function carregarHist(id) {
   const entry = getHistorico().find(h=>h.id===id);
   if (!entry?.state) return;
-  Object.assign(state, entry.state);
+  Object.assign(state, entry.state);state.pricing={taxa:0,perdas:0,...state.pricing};
   renderAll();
   goTab('dashboard');
 }
@@ -584,7 +583,7 @@ function duplicarHist(id) {
   const hist = getHistorico();
   const orig = hist.find(h=>h.id===id);
   if (!orig) return;
-  hist.unshift({...orig, id:Date.now(), nome:orig.nome+' (cópia)', data:new Date().toLocaleDateString('pt-BR')});
+  hist.unshift({...orig, id:Date.now(), nome:orig.nome+' (cópia)', state:{...orig.state,dados:{...orig.state.dados,nome:orig.nome+' (cópia)'}}, data:new Date().toLocaleDateString('pt-BR')});
   setHistorico(hist);
   renderHistorico();
 }
@@ -602,7 +601,7 @@ function resetar() {
   state.insumos = [];
   state.emb = {frasco:0,tampa:0,gatilho:0,valvula:0,rotulo:0,lacre:0,caixa:0,etiquetas:0,outros:0};
   state.op = {energia:0,agua:0,transporte:0,frete:0,comissoes:0,impostos:0,maodeobra:0,adm:0,outros:0};
-  state.pricing = {mode:'margem',margem:30,lucroUnit:0};
+  state.pricing = {mode:'margem',margem:30,lucroUnit:0,taxa:0,perdas:0};
   state.meta = 0;
   renderAll();
   goTab('dados');
@@ -612,9 +611,10 @@ function resetar() {
 function exportPDF() {
   const r = calcular();
   const nome = state.dados.nome || 'Produto';
+  if(!r.valido){alert('Confira os dados antes de exportar.');return}
   const w = window.open('','_blank');
-  if (!w) return;
-  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Precificação — ${nome}</title>
+  if (!w){alert('Permita abrir uma nova janela para imprimir o relatório.');return}
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Precificação — ${esc(nome)}</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:40px;color:#111;max-width:820px;margin:0 auto}
@@ -636,7 +636,7 @@ function exportPDF() {
     footer{margin-top:40px;font-size:11px;color:#aaa;text-align:center;border-top:1px solid #eee;padding-top:16px}
   </style></head><body>
   <h1>Calculadora de Precificação</h1>
-  <p class="sub">Relatório: ${new Date().toLocaleDateString('pt-BR',{dateStyle:'full'})} · ${nome} · ${state.dados.categoria||''}</p>
+  <p class="sub">Relatório: ${new Date().toLocaleDateString('pt-BR',{dateStyle:'full'})} · ${esc(nome)} · ${esc(state.dados.categoria||'')}</p>
   <div class="hero">
     <div class="hero-lbl">Preço Ideal de Venda</div>
     <div class="hero-price">${fmt(r.precoIdeal)}</div>
@@ -644,7 +644,7 @@ function exportPDF() {
       <span class="chip">Custo/un: ${fmt(r.custoUnit)}</span>
       <span class="chip">Margem: ${fmtN(r.margem,1)}%</span>
       <span class="chip">Markup: ${fmtN(r.markup,1)}%</span>
-      <span class="chip">ROI: ${fmtN(r.roi,1)}%</span>
+      <span class="chip">Retorno s/ custos: ${fmtN(r.roi,1)}%</span>
       <span class="chip">Lucro/un: ${fmt(r.lucroUnit)}</span>
     </div>
   </div>
@@ -657,13 +657,13 @@ function exportPDF() {
       <div class="row"><span>Custo por Unidade</span><span class="val">${fmt(r.custoUnit)}</span></div>
       ${r.custoLitro>0?`<div class="row"><span>Custo por Litro</span><span class="val">${fmt(r.custoLitro)}</span></div>`:''}
     </div>
-    <div><h2>Resultados</h2>
+    <div><h2>Resultados</h2><div class="row"><span>Unidades vendáveis</span><span class="val">${r.vendaveis}</span></div><div class="row"><span>Taxas sobre vendas</span><span class="val">${fmt(r.taxaVendas)}</span></div>
       <div class="row"><span>Lucro por Unidade</span><span class="val" style="color:#16a34a">${fmt(r.lucroUnit)}</span></div>
       <div class="row"><span>Lucro Total (lote)</span><span class="val" style="color:#16a34a">${fmt(r.lucroTotal)}</span></div>
       <div class="row"><span>Faturamento</span><span class="val" style="color:#2563eb">${fmt(r.faturamento)}</span></div>
       <div class="row"><span>Margem de Lucro</span><span class="val">${fmtN(r.margem,1)}%</span></div>
       <div class="row"><span>Markup</span><span class="val">${fmtN(r.markup,1)}%</span></div>
-      <div class="row"><span>ROI</span><span class="val">${fmtN(r.roi,1)}%</span></div>
+      <div class="row"><span>Retorno s/ custos</span><span class="val">${fmtN(r.roi,1)}%</span></div>
     </div>
   </div>
   <h2>Tabela de Preços</h2>
