@@ -26,11 +26,12 @@ const centsUp=x=>Math.ceil((x-1e-9)*100)/100;
 const nn=x=>Number.isFinite(Number(x))&&Number(x)>=0?Number(x):0;
 function calcPreco({quant,perdas,taxa,custoTotal,mode,margem,lucro}){
  const vendaveis=Math.floor(quant*(1-perdas/100)+1e-9);
- if(!Number.isInteger(quant)||quant<=0||vendaveis<=0||perdas<0||perdas>=100||taxa<0||taxa>=100||custoTotal<0||![perdas,taxa,custoTotal,margem,lucro].every(Number.isFinite)||margem<0||margem>=100||lucro<0||(mode==='margem'&&margem+taxa>=100))return null;
+ if(!Number.isInteger(quant)||quant<=0||vendaveis<=0||perdas<0||perdas>=100||taxa<0||taxa>=100||custoTotal<0||![perdas,taxa,custoTotal,margem,lucro].every(Number.isFinite)||(mode==='margem'&&(margem<0||margem+taxa>=100))||(mode==='lucro'&&lucro<0))return null;
  const custoUnit=custoTotal/vendaveis, t=taxa/100;
  const precoIdeal=centsUp(mode==='margem'?custoUnit/(1-t-margem/100):(custoUnit+lucro)/(1-t));
  const precoMinimo=centsUp(custoUnit/(1-t));
- const lucroUnit=precoIdeal*(1-t)-custoUnit;
+ if(!Number.isFinite(precoIdeal)||!Number.isFinite(precoMinimo))return null;
+ const lucroUnit=Math.max(0,precoIdeal*(1-t)-custoUnit);
  return {vendaveis,custoUnit,precoIdeal,precoMinimo,lucroUnit,margem:precoIdeal>0?lucroUnit/precoIdeal*100:0,taxaVendas:precoIdeal*t*vendaveis,
  precoAtacado:Math.max(precoMinimo,centsUp(precoIdeal*.85)),precoRevendedor:Math.max(precoMinimo,centsUp(precoIdeal*.92)),precoPromocional:Math.max(precoMinimo,centsUp(precoIdeal*.93))};
 }
